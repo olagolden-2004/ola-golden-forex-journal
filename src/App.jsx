@@ -1,22 +1,438 @@
-import React,{useEffect,useMemo,useState} from 'react'
-import {LayoutDashboard,BookOpen,CalendarDays,ChartNoAxesCombined,ShieldCheck,Settings,Plus,Search,Download,Trash2,Menu,X,TrendingUp,TrendingDown,Wallet,Target,LogOut,Cloud,LockKeyhole} from 'lucide-react'
-import {supabase} from './supabase'
-const money=(n,c)=>new Intl.NumberFormat('en-US',{style:'currency',currency:c==='NGN'?'NGN':'USD',maximumFractionDigits:2}).format(Number(n||0))
-const starter=[{id:1,date:new Date().toISOString().slice(0,10),symbol:'GBPUSD',side:'BUY',account:'USD',entry:'1.2700',exit:'1.2740',lots:'0.01',result:'WIN',pnl:4,risk:1,strategy:'BOS + FVG',notes:'Example record — replace with your own trade.'}]
-export default function App(){
- const [tab,setTab]=useState('Dashboard'),[trades,setTrades]=useState(()=>JSON.parse(localStorage.getItem('ogf-trades')||'null')||[]),[show,setShow]=useState(false),[mobile,setMobile]=useState(false),[query,setQuery]=useState(''),[cloudStatus,setCloudStatus]=useState('Local preview')
- const [form,setForm]=useState({date:new Date().toISOString().slice(0,10),account:'USD',symbol:'GBPUSD',side:'BUY',entry:'',exit:'',lots:'0.01',pnl:'',risk:'1',strategy:'BOS + FVG',result:'WIN',notes:''})
- useEffect(()=>localStorage.setItem('ogf-trades',JSON.stringify(trades)),[trades])
- useEffect(()=>{if(supabase){setCloudStatus('Supabase configured');supabase.auth.getSession().then(({data})=>{if(data.session)loadCloud()})}},[])
- async function loadCloud(){if(!supabase)return;const {data,error}=await supabase.from('trades').select('*').order('trade_date',{ascending:false});if(!error&&data){setTrades(data.map(t=>({...t,id:t.id,date:t.trade_date})));setCloudStatus('Cloud synced')}else setCloudStatus('Cloud needs setup')}
- async function saveTrade(e){e.preventDefault();const t={...form,id:Date.now(),pnl:Number(form.pnl),risk:Number(form.risk)};setTrades(old=>[t,...old]);setShow(false);setForm({...form,entry:'',exit:'',pnl:'',notes:''});if(supabase){const {data:{user}}=await supabase.auth.getUser();if(user){const {error}=await supabase.from('trades').insert({user_id:user.id,trade_date:t.date,account_currency:t.account,symbol:t.symbol,side:t.side,entry_price:Number(t.entry),exit_price:Number(t.exit),lot_size:Number(t.lots),pnl:t.pnl,risk_percent:t.risk,strategy:t.strategy,result:t.result,notes:t.notes});setCloudStatus(error?'Cloud save failed':'Cloud synced')}}}
- const filtered=trades.filter(t=>(t.symbol||'').toLowerCase().includes(query.toLowerCase()))
- const stats=useMemo(()=>{const wins=trades.filter(t=>t.result==='WIN').length,loss=trades.filter(t=>t.result==='LOSS').length,profit=trades.reduce((a,t)=>a+(Number(t.pnl)||0),0),grossWin=trades.filter(t=>t.pnl>0).reduce((a,t)=>a+t.pnl,0),grossLoss=Math.abs(trades.filter(t=>t.pnl<0).reduce((a,t)=>a+t.pnl,0));return {wins,loss,profit,rate:trades.length?wins/trades.length*100:0,pf:grossLoss?grossWin/grossLoss:grossWin?grossWin:0}},[trades])
- const nav=[['Dashboard',LayoutDashboard],['Trade Journal',BookOpen],['Analytics',ChartNoAxesCombined],['Calendar',CalendarDays],['Risk Manager',ShieldCheck]]
- function exportCSV(){const rows=[['Date','Account','Symbol','Side','Entry','Exit','Lots','Result','PnL','Risk %','Strategy','Notes'],...trades.map(t=>[t.date,t.account,t.symbol,t.side,t.entry,t.exit,t.lots,t.result,t.pnl,t.risk,t.strategy,t.notes])];const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='ola-golden-trading-journal.csv';a.click();URL.revokeObjectURL(a.href)}
- return <div className="shell"><aside className={mobile?'sidebar open':'sidebar'}><div className="brand"><div className="brandmark">OG</div><div><b>OLA GOLDEN</b><small>FOREX JOURNAL</small></div><button className="close mobile" onClick={()=>setMobile(false)}><X/></button></div><div className="workspace"><span className="dot"/> PERSONAL WORKSPACE</div><nav>{nav.map(([name,Icon])=><button key={name} className={tab===name?'navitem active':'navitem'} onClick={()=>{setTab(name);setMobile(false)}}><Icon size={18}/>{name}</button>)}</nav><div className="sidebottom"><div className="cloud"><Cloud size={16}/><span><b>{cloudStatus}</b><small>{supabase?'Cloud connection detected':'Connect Supabase to sync'}</small></span></div><div className="profile"><div className="avatar">OG</div><span><b>OLA GOLDEN FOREX</b><small>Trader workspace</small></span></div></div></aside><main className="main"><header><button className="menu mobile" onClick={()=>setMobile(true)}><Menu/></button><div><small className="eyebrow">TRADING WORKSPACE / {tab.toUpperCase()}</small><h1>{tab==='Dashboard'?'Performance overview':tab}</h1></div><div className="headactions"><span className="today">{new Date().toLocaleDateString('en-NG',{day:'2-digit',month:'short',year:'numeric'})}</span><button className="goldbtn" onClick={()=>setShow(true)}><Plus size={17}/> Add trade</button></div></header>{tab==='Dashboard'?<><section className="welcome"><div><span className="pill">● YOUR EDGE STARTS WITH DATA</span><h2>Trade with discipline.<br/><em>Grow with evidence.</em></h2><p>Every trade tells a story. Record it, review it, and get better.</p></div><div className="welcome-icon"><ChartNoAxesCombined size={72}/></div></section><section className="stats"><Stat icon={Wallet} label="NET PROFIT / LOSS" value={money(stats.profit,'USD')} note="Combined displayed values" tone={stats.profit>=0?'green':'red'}/><Stat icon={Target} label="WIN RATE" value={stats.rate.toFixed(1)+'%'} note={`${stats.wins} wins · ${stats.loss} losses`} /><Stat icon={TrendingUp} label="TOTAL TRADES" value={trades.length} note="All recorded positions"/><Stat icon={ShieldCheck} label="PROFIT FACTOR" value={stats.pf.toFixed(2)} note="Gross profit ÷ gross loss"/></section><section className="panel"><div className="panelhead"><div><h3>Recent trades</h3><p>Your latest trading activity</p></div><button className="textbtn" onClick={()=>setTab('Trade Journal')}>View journal →</button></div><TradeTable trades={trades.slice(0,5)} onDelete={id=>setTrades(t=>t.filter(x=>x.id!==id))}/></section></>:tab==='Trade Journal'?<section className="panel"><div className="panelhead"><div><h3>Trade history</h3><p>Review and manage your recorded trades</p></div><div className="tools"><div className="search"><Search size={16}/><input placeholder="Search pair..." value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="outlinebtn" onClick={exportCSV}><Download size={15}/> Export</button></div></div><TradeTable trades={filtered} onDelete={id=>setTrades(t=>t.filter(x=>x.id!==id))}/></section>:tab==='Analytics'?<section className="panel"><h3>Performance analytics</h3><p className="muted">Your trading statistics update as you record trades.</p><div className="stats"><Stat label="WIN RATE" value={stats.rate.toFixed(1)+'%'}/><Stat label="PROFIT FACTOR" value={stats.pf.toFixed(2)}/><Stat label="WINS" value={stats.wins}/><Stat label="LOSSES" value={stats.loss}/></div><h3>Trade outcomes</h3><div className="bar"><i style={{width:stats.rate+'%'}}/></div><p className="muted">Win rate: {stats.rate.toFixed(1)}% · Loss rate: {(100-stats.rate).toFixed(1)}%</p></section>:tab==='Calendar'?<section className="panel"><h3>Trading calendar</h3><p className="muted">Your recorded trade dates.</p><div className="calendar">{Array.from({length:31},(_,i)=>{const day=i+1,ds=new Date(new Date().getFullYear(),new Date().getMonth(),day).toISOString().slice(0,10),n=trades.filter(t=>t.date===ds);return <div className={n.length?'calday has':'calday'} key={day}><b>{day}</b>{n.length>0&&<small>{n.length} trade{n.length>1?'s':''}</small>}</div>})}</div></section>:<section className="panel"><h3>Risk manager</h3><p className="muted">Calculate the cash amount at risk before entering a trade.</p><RiskCalc/></section>}<footer>© {new Date().getFullYear()} OLA GOLDEN FOREX · TRADE SMART. STAY DISCIPLINED.</footer></main>{show&&<div className="modalback" onClick={()=>setShow(false)}><form className="modal" onClick={e=>e.stopPropagation()} onSubmit={saveTrade}><div className="panelhead"><div><h3>Record a trade</h3><p>Capture the details of your position.</p></div><button type="button" className="iconbtn" onClick={()=>setShow(false)}><X/></button></div><div className="formgrid"><Field label="Trade date"><input type="date" required value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></Field><Field label="Account currency"><select value={form.account} onChange={e=>setForm({...form,account:e.target.value})}><option>USD</option><option>NGN</option></select></Field><Field label="Instrument"><input required placeholder="e.g. GBPUSD" value={form.symbol} onChange={e=>setForm({...form,symbol:e.target.value.toUpperCase()})}/></Field><Field label="Direction"><select value={form.side} onChange={e=>setForm({...form,side:e.target.value})}><option>BUY</option><option>SELL</option></select></Field><Field label="Entry price"><input required type="number" step="any" value={form.entry} onChange={e=>setForm({...form,entry:e.target.value})}/></Field><Field label="Exit price"><input type="number" step="any" value={form.exit} onChange={e=>setForm({...form,exit:e.target.value})}/></Field><Field label="Lot size"><input required type="number" step="any" value={form.lots} onChange={e=>setForm({...form,lots:e.target.value})}/></Field><Field label="Net P/L (account currency)"><input required type="number" step="any" value={form.pnl} onChange={e=>setForm({...form,pnl:e.target.value})}/></Field><Field label="Risk (%)"><input type="number" step="any" value={form.risk} onChange={e=>setForm({...form,risk:e.target.value})}/></Field><Field label="Result"><select value={form.result} onChange={e=>setForm({...form,result:e.target.value})}><option>WIN</option><option>LOSS</option><option>BREAKEVEN</option></select></Field><Field label="Strategy"><input placeholder="e.g. BOS + FVG" value={form.strategy} onChange={e=>setForm({...form,strategy:e.target.value})}/></Field><Field label="Notes"><input placeholder="Execution, emotions, lesson..." value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></Field></div><button className="goldbtn submit" type="submit">Save trade</button></form></div>}</div>
+
+import { useEffect, useState } from 'react'
+import { supabase } from './supabase'
+import './style.css'
+
+const emptyTrade = {
+  trade_date: new Date().toISOString().slice(0, 10),
+  account_currency: 'USD',
+  symbol: 'GBPUSD',
+  side: 'BUY',
+  entry_price: '',
+  exit_price: '',
+  lot_size: '0.01',
+  pnl: '',
+  risk_percent: '1',
+  strategy: 'SMC',
+  result: 'WIN',
+  notes: ''
 }
-function Stat({icon:Icon,label,value,note,tone}){return <div className="stat"><div className="statlabel">{Icon&&<Icon size={16}/>} {label}</div><strong className={tone||''}>{value}</strong><small>{note||'Based on recorded trades'}</small></div>}
-function Field({label,children}){return <label className="field"><span>{label}</span>{children}</label>}
-function TradeTable({trades,onDelete}){return <div className="tablewrap"><table><thead><tr><th>DATE</th><th>PAIR</th><th>ACCOUNT</th><th>TYPE</th><th>STRATEGY</th><th>RESULT</th><th>NET P/L</th><th></th></tr></thead><tbody>{trades.length?trades.map(t=><tr key={t.id}><td>{t.date}</td><td><b>{t.symbol}</b></td><td>{t.account}</td><td><span className={t.side==='BUY'?'buy':'sell'}>{t.side}</span></td><td>{t.strategy}</td><td><span className={'result '+t.result.toLowerCase()}>{t.result}</span></td><td className={Number(t.pnl)>=0?'green':'red'}>{money(t.pnl,t.account)}</td><td><button className="delete" title="Delete trade" onClick={()=>onDelete(t.id)}><Trash2 size={15}/></button></td></tr>):<tr><td colSpan="8" className="empty">No trades recorded yet. Select “Add trade” to begin your journal.</td></tr>}</tbody></table></div>}
-function RiskCalc(){const [bal,setBal]=useState('1000'),[risk,setRisk]=useState('1');const amount=Number(bal)*Number(risk)/100;return <div className="riskbox"><Field label="Account balance"><input type="number" value={bal} onChange={e=>setBal(e.target.value)}/></Field><Field label="Risk percentage"><input type="number" value={risk} onChange={e=>setRisk(e.target.value)}/></Field><div className="riskresult"><small>MAXIMUM PLANNED RISK</small><strong>{amount.toLocaleString('en-US',{maximumFractionDigits:2})}</strong><span>Same currency as your account balance</span></div><p className="muted">This calculates cash risk only. It does not determine lot size without instrument, stop-loss distance and contract specifications.</p></div>}
+
+const inputStyle = {
+  width: '100%',
+  padding: '12px',
+  marginTop: '6px',
+  marginBottom: '14px',
+  background: '#111827',
+  color: '#fff',
+  border: '1px solid #374151',
+  borderRadius: '8px',
+  boxSizing: 'border-box'
+}
+
+const buttonStyle = {
+  padding: '12px 18px',
+  background: '#d4af37',
+  color: '#101827',
+  border: 'none',
+  borderRadius: '8px',
+  fontWeight: 'bold',
+  cursor: 'pointer'
+}
+
+export default function App() {
+  const [user, setUser] = useState(null)
+  const [authMode, setAuthMode] = useState('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  const [trades, setTrades] = useState([])
+  const [showForm, setShowForm] = useState(false)
+  const [trade, setTrade] = useState(emptyTrade)
+
+  useEffect(() => {
+    if (!supabase) {
+      setMessage('Supabase is not configured. Check your Vercel environment variables.')
+      setLoading(false)
+      return
+    }
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) setMessage(error.message)
+      setUser(data.session?.user ?? null)
+      setLoading(false)
+    })
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUser(session?.user ?? null)
+      }
+    )
+
+    return () => listener.subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (user) loadTrades()
+    else setTrades([])
+  }, [user])
+
+  async function loadTrades() {
+    const { data, error } = await supabase
+      .from('trades')
+      .select('*')
+      .order('trade_date', { ascending: false })
+
+    if (error) {
+      setMessage('Could not load trades: ' + error.message)
+      return
+    }
+
+    setTrades(data || [])
+  }
+
+  async function handleAuth(event) {
+    event.preventDefault()
+    setMessage('')
+    setSaving(true)
+
+    try {
+      if (!supabase) throw new Error('Supabase is not configured.')
+
+      if (authMode === 'signup') {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: window.location.origin
+          }
+        })
+
+        if (error) throw error
+
+        if (data.session) {
+          setMessage('Registration successful!')
+        } else {
+          setMessage('Account created. Check your email to confirm your account before logging in.')
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password
+        })
+
+        if (error) throw error
+        setMessage('Login successful!')
+      }
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function logout() {
+    const { error } = await supabase.auth.signOut()
+    if (error) setMessage(error.message)
+    else {
+      setTrades([])
+      setMessage('You have signed out.')
+    }
+  }
+
+  async function saveTrade(event) {
+    event.preventDefault()
+    if (!user) return
+
+    setSaving(true)
+    setMessage('')
+
+    const record = {
+      ...trade,
+      user_id: user.id,
+      entry_price: trade.entry_price ? Number(trade.entry_price) : null,
+      exit_price: trade.exit_price ? Number(trade.exit_price) : null,
+      lot_size: Number(trade.lot_size),
+      pnl: Number(trade.pnl),
+      risk_percent: Number(trade.risk_percent)
+    }
+
+    const { error } = await supabase.from('trades').insert(record)
+
+    if (error) {
+      setMessage('Trade not saved: ' + error.message)
+    } else {
+      setMessage('Trade saved successfully to your cloud journal.')
+      setTrade(emptyTrade)
+      setShowForm(false)
+      await loadTrades()
+    }
+
+    setSaving(false)
+  }
+
+  async function deleteTrade(id) {
+    if (!window.confirm('Delete this trade permanently?')) return
+
+    const { error } = await supabase
+      .from('trades')
+      .delete()
+      .eq('id', id)
+
+    if (error) {
+      setMessage(error.message)
+    } else {
+      setMessage('Trade deleted.')
+      await loadTrades()
+    }
+  }
+
+  const currencyStats = (currency) => {
+    const list = trades.filter(t => t.account_currency === currency)
+    const wins = list.filter(t => t.result === 'WIN').length
+    const losses = list.filter(t => t.result === 'LOSS').length
+    const pnl = list.reduce((sum, t) => sum + Number(t.pnl || 0), 0)
+    const winRate = list.length ? (wins / list.length * 100) : 0
+
+    return { list, wins, losses, pnl, winRate }
+  }
+
+  if (loading) {
+    return <main style={pageStyle}>Loading OLA GOLDEN FOREX JOURNAL...</main>
+  }
+
+  if (!user) {
+    return (
+      <main style={pageStyle}>
+        <section style={panelStyle}>
+          <h1 style={{ color: '#d4af37', textAlign: 'center' }}>
+            OLA GOLDEN
+          </h1>
+          <h2 style={{ textAlign: 'center' }}>FOREX JOURNAL</h2>
+          <p style={{ color: '#9ca3af', textAlign: 'center' }}>
+            Your professional trading workspace
+          </p>
+
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button
+              style={buttonStyle}
+              onClick={() => { setAuthMode('login'); setMessage('') }}
+            >
+              Login
+            </button>
+            <button
+              style={{ ...buttonStyle, background: '#374151', color: '#fff' }}
+              onClick={() => { setAuthMode('signup'); setMessage('') }}
+            >
+              Register
+            </button>
+          </div>
+
+          <form onSubmit={handleAuth}>
+            <label>Email address</label>
+            <input
+              style={inputStyle}
+              type="email"
+              required
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              placeholder="you@example.com"
+            />
+
+            <label>Password (minimum 6 characters)</label>
+            <input
+              style={inputStyle}
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              placeholder="Enter password"
+            />
+
+            <button style={{ ...buttonStyle, width: '100%' }} disabled={saving}>
+              {saving ? 'Please wait...' : authMode === 'signup' ? 'Create Account' : 'Login to Journal'}
+            </button>
+          </form>
+
+          {message && <p style={{ color: '#d4af37' }}>{message}</p>}
+          <p style={{ color: '#9ca3af', fontSize: 12, textAlign: 'center' }}>
+            Your trading records are private to your account.
+          </p>
+        </section>
+      </main>
+    )
+  }
+
+  const usd = currencyStats('USD')
+  const ngn = currencyStats('NGN')
+
+  return (
+    <main style={pageStyle}>
+      <header style={{ ...panelStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div>
+          <h1 style={{ color: '#d4af37', marginBottom: 4 }}>OLA GOLDEN</h1>
+          <h3 style={{ margin: 0 }}>FOREX JOURNAL</h3>
+          <small style={{ color: '#9ca3af' }}>{user.email}</small>
+        </div>
+        <button style={{ ...buttonStyle, background: '#374151', color: '#fff' }} onClick={logout}>
+          Logout
+        </button>
+      </header>
+
+      {message && (
+        <p style={{ padding: 12, background: '#1f2937', borderRadius: 8 }}>
+          {message}
+        </p>
+      )}
+
+      <h2 style={{ color: '#d4af37' }}>Performance Overview</h2>
+
+      <div style={statsGrid}>
+        {[
+          ['USD Net P/L', '$' + usd.pnl.toFixed(2), usd.pnl],
+          ['USD Win Rate', usd.winRate.toFixed(1) + '%', 0],
+          ['NGN Net P/L', '₦' + ngn.pnl.toLocaleString(), ngn.pnl],
+          ['NGN Win Rate', ngn.winRate.toFixed(1) + '%', 0]
+        ].map(([label, value, pnl]) => (
+          <section style={statCard} key={label}>
+            <small style={{ color: '#9ca3af' }}>{label}</small>
+            <h2 style={{ color: pnl < 0 ? '#ef4444' : '#d4af37' }}>{value}</h2>
+          </section>
+        ))}
+      </div>
+
+      <section style={panelStyle}>
+        <h3>Trading Summary</h3>
+        <p>Total trades: {trades.length}</p>
+        <p>Winning trades: {usd.wins + ngn.wins}</p>
+        <p>Losing trades: {usd.losses + ngn.losses}</p>
+        <button style={buttonStyle} onClick={() => setShowForm(!showForm)}>
+          {showForm ? 'Close Form' : '+ Add New Trade'}
+        </button>
+      </section>
+
+      {showForm && (
+        <section style={panelStyle}>
+          <h2 style={{ color: '#d4af37' }}>Record New Trade</h2>
+          <form onSubmit={saveTrade}>
+            {[
+              ['Trade date', 'trade_date', 'date'],
+              ['Instrument', 'symbol', 'text'],
+              ['Entry price', 'entry_price', 'number'],
+              ['Exit price', 'exit_price', 'number'],
+              ['Lot size', 'lot_size', 'number'],
+              ['Profit / Loss', 'pnl', 'number'],
+              ['Risk percentage', 'risk_percent', 'number'],
+              ['Strategy', 'strategy', 'text']
+            ].map(([label, name, type]) => (
+              <label key={name} style={{ display: 'block' }}>
+                {label}
+                <input
+                  style={inputStyle}
+                  type={type}
+                  step={type === 'number' ? 'any' : undefined}
+                  required={['trade_date', 'symbol', 'lot_size', 'pnl'].includes(name)}
+                  value={trade[name]}
+                  onChange={e => setTrade({ ...trade, [name]: e.target.value })}
+                />
+              </label>
+            ))}
+
+            {[
+              ['Account currency', 'account_currency', ['USD', 'NGN']],
+              ['Direction', 'side', ['BUY', 'SELL']],
+              ['Result', 'result', ['WIN', 'LOSS', 'BREAKEVEN']]
+            ].map(([label, name, options]) => (
+              <label key={name} style={{ display: 'block' }}>
+                {label}
+                <select
+                  style={inputStyle}
+                  value={trade[name]}
+                  onChange={e => setTrade({ ...trade, [name]: e.target.value })}
+                >
+                  {options.map(option => <option key={option}>{option}</option>)}
+                </select>
+              </label>
+            ))}
+
+            <label>
+              Trade notes
+              <textarea
+                style={inputStyle}
+                rows="4"
+                value={trade.notes}
+                onChange={e => setTrade({ ...trade, notes: e.target.value })}
+                placeholder="Explain why you took this setup..."
+              />
+            </label>
+
+            <button style={buttonStyle} disabled={saving}>
+              {saving ? 'Saving...' : 'Save Trade to Cloud'}
+            </button>
+          </form>
+        </section>
+      )}
+
+      <section style={panelStyle}>
+        <h2 style={{ color: '#d4af37' }}>Trade History</h2>
+        {trades.length === 0 ? (
+          <p style={{ color: '#9ca3af' }}>No trades recorded yet.</p>
+        ) : trades.map(t => (
+          <article key={t.id} style={{ borderBottom: '1px solid #374151', padding: '14px 0' }}>
+            <strong>{t.symbol} · {t.side}</strong>
+            <p style={{ margin: '6px 0', color: '#9ca3af' }}>
+              {t.trade_date} · {t.account_currency} · {t.result}
+            </p>
+            <strong style={{ color: Number(t.pnl) >= 0 ? '#22c55e' : '#ef4444' }}>
+              {t.account_currency === 'USD' ? '$' : '₦'}{Number(t.pnl).toLocaleString()}
+            </strong>
+            <button
+              style={{ ...buttonStyle, background: '#7f1d1d', color: '#fff', marginLeft: 12, padding: 8 }}
+              onClick={() => deleteTrade(t.id)}
+            >
+              Delete
+            </button>
+          </article>
+        ))}
+      </section>
+
+      <footer style={{ textAlign: 'center', color: '#9ca3af', padding: 20 }}>
+        OLA GOLDEN FOREX · Trade with discipline.
+      </footer>
+    </main>
+  )
+}
+
+const pageStyle = {
+  minHeight: '100vh',
+  background: '#080e1b',
+  color: '#f9fafb',
+  padding: 16,
+  fontFamily: 'Arial, sans-serif',
+  boxSizing: 'border-box'
+}
+
+const panelStyle = {
+  background: '#111827',
+  border: '1px solid #263244',
+  borderRadius: 14,
+  padding: 18,
+  marginBottom: 18
+}
+
+const statsGrid = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
+  gap: 12,
+  marginBottom: 18
+}
+
+const statCard = {
+  background: '#111827',
+  border: '1px solid #263244',
+  borderRadius: 12,
+  padding: 14
+}
