@@ -50,7 +50,7 @@ export default function App() {
   const [message, setMessage] = useState('')
   const [trades, setTrades] = useState([])
   const [showForm, setShowForm] = useState(false)
-  const [trade, setTrade] = useState(emptyTrade)
+  const [trade, setTrade] = useState({ ...emptyTrade })
 
   useEffect(() => {
     if (!supabase) {
@@ -59,7 +59,11 @@ export default function App() {
       return
     }
 
+    let mounted = true
+
     supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return
+
       if (error) setMessage(error.message)
       setUser(data.session?.user ?? null)
       setLoading(false)
@@ -67,19 +71,27 @@ export default function App() {
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
-        setUser(session?.user ?? null)
+        if (mounted) setUser(session?.user ?? null)
       }
     )
 
-    return () => listener.subscription.unsubscribe()
+    return () => {
+      mounted = false
+      listener.subscription.unsubscribe()
+    }
   }, [])
 
   useEffect(() => {
-    if (user) loadTrades()
-    else setTrades([])
+    if (user) {
+      loadTrades()
+    } else {
+      setTrades([])
+    }
   }, [user])
 
   async function loadTrades() {
+    if (!supabase || !user) return
+
     const { data, error } = await supabase
       .from('trades')
       .select('*')
@@ -124,19 +136,24 @@ export default function App() {
         })
 
         if (error) throw error
+
         setMessage('Login successful!')
       }
     } catch (error) {
-      setMessage(error.message)
+      setMessage('Authentication failed: ' + error.message)
     } finally {
       setSaving(false)
     }
   }
 
   async function logout() {
+    if (!supabase) return
+
     const { error } = await supabase.auth.signOut()
-    if (error) setMessage(error.message)
-    else {
+
+    if (error) {
+      setMessage(error.message)
+    } else {
       setTrades([])
       setMessage('You have signed out.')
     }
@@ -144,48 +161,126 @@ export default function App() {
 
   async function saveTrade(event) {
     event.preventDefault()
-    if (!user) return
 
-    setSaving(true)
+    if (saving) return
+
     setMessage('')
 
+    if (!supabase) {
+      setMessage('SAVE FAILED: Supabase is not configured.')
+      return
+    }
+
+    if (!user) {
+      setMessage('SAVE FAILED: Please log in again.')
+      return
+    }
+
+    if (
+      !trade.trade_date ||
+      !trade.symbol.trim() ||
+      trade.lot_size === '' ||
+      trade.pnl === ''
+    ) {
+      setMessage('SAVE FAILED: Complete the date, instrument, lot size and P/L fields.')
+      return
+    }
+
+    const lotSize = Number(trade.lot_size)
+    const pnl = Number(trade.pnl)
+    const risk = Number(trade.risk_percent)
+
+    if (
+      !Number.isFinite(lotSize) ||
+      lotSize <= 0 ||
+      !Number.isFinite(pnl) ||
+      !Number.isFinite(risk) ||
+      risk < 0
+    ) {
+      setMessage('SAVE FAILED: Check your lot size, P/L and risk values.')
+      return
+    }
+
+    const entryPrice = trade.entry_price === ''
+      ? null
+      : Number(trade.entry_price)
+
+    const exitPrice = trade.exit_price === ''
+      ? null
+      : Number(trade.exit_price)
+
+    if (
+      (entryPrice !== null && !Number.isFinite(entryPrice)) ||
+      (exitPrice !== null && !Number.isFinite(exitPrice))
+    ) {
+      setMessage('SAVE FAILED: Entry and exit prices must be valid numbers.')
+      return
+    }
+
     const record = {
-      ...trade,
-      user_id: user.id,
-      entry_price: trade.entry_price ? Number(trade.entry_price) : null,
-      exit_price: trade.exit_price ? Number(trade.exit_price) : null,
-      lot_size: Number(trade.lot_size),
-      pnl: Number(trade.pnl),
-      risk_percent: Number(trade.risk_percent)
+      trade_date: trade.trade_date,
+      account_currency: trade.account_currency,
+      symbol: trade.symbol.trim().toUpperCase(),
+      side: trade.side,
+      entry_price: entryPrice,
+      exit_price: exitPrice,
+      lot_size: lotSize,
+      pnl: pnl,
+      risk_percent: risk,
+      strategy: trade.strategy,
+      result: trade.result,
+      notes: trade.notes,
+      user_id: user.id
     }
 
-    const { error } = await supabase.from('trades').insert(record)
+    setSaving(true)
+    setMessage('Saving your trade...')
 
-    if (error) {
-      setMessage('Trade not saved: ' + error.message)
-    } else {
-      setMessage('Trade saved successfully to your cloud journal.')
-      setTrade(emptyTrade)
+    try {
+      const { data, error } = await supabase
+        .from('trades')
+        .insert([record])
+        .select()
+
+      if (error) throw error
+
+      if (!data || data.length === 0) {
+        throw new Error('The database did not confirm the saved trade.')
+      }
+
+      setTrade({ ...emptyTrade })
       setShowForm(false)
-      await loadTrades()
-    }
+      setMessage('Trade saved successfully to your cloud journal.')
 
-    setSaving(false)
+      await loadTrades()
+    } catch (error) {
+      setMessage('SAVE FAILED: ' + (error.message || 'Unknown error'))
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function deleteTrade(id) {
+    if (!supabase) return
     if (!window.confirm('Delete this trade permanently?')) return
 
-    const { error } = await supabase
-      .from('trades')
-      .delete()
-      .eq('id', id)
+    setSaving(true)
 
-    if (error) {
-      setMessage(error.message)
-    } else {
+    try {
+      const { error } = await supabase
+        .from('trades')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', user.id)
+
+      if (error) throw error
+
       setMessage('Trade deleted.')
       await loadTrades()
+    } catch (error) {
+      setMessage('Delete failed: ' + error.message)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -194,7 +289,7 @@ export default function App() {
     const wins = list.filter(t => t.result === 'WIN').length
     const losses = list.filter(t => t.result === 'LOSS').length
     const pnl = list.reduce((sum, t) => sum + Number(t.pnl || 0), 0)
-    const winRate = list.length ? (wins / list.length * 100) : 0
+    const winRate = list.length ? wins / list.length * 100 : 0
 
     return { list, wins, losses, pnl, winRate }
   }
@@ -210,21 +305,32 @@ export default function App() {
           <h1 style={{ color: '#d4af37', textAlign: 'center' }}>
             OLA GOLDEN
           </h1>
+
           <h2 style={{ textAlign: 'center' }}>FOREX JOURNAL</h2>
+
           <p style={{ color: '#9ca3af', textAlign: 'center' }}>
             Your professional trading workspace
           </p>
 
           <div style={{ display: 'flex', gap: 10 }}>
             <button
+              type="button"
               style={buttonStyle}
-              onClick={() => { setAuthMode('login'); setMessage('') }}
+              onClick={() => {
+                setAuthMode('login')
+                setMessage('')
+              }}
             >
               Login
             </button>
+
             <button
+              type="button"
               style={{ ...buttonStyle, background: '#374151', color: '#fff' }}
-              onClick={() => { setAuthMode('signup'); setMessage('') }}
+              onClick={() => {
+                setAuthMode('signup')
+                setMessage('')
+              }}
             >
               Register
             </button>
@@ -252,12 +358,23 @@ export default function App() {
               placeholder="Enter password"
             />
 
-            <button style={{ ...buttonStyle, width: '100%' }} disabled={saving}>
-              {saving ? 'Please wait...' : authMode === 'signup' ? 'Create Account' : 'Login to Journal'}
+            <button
+              type="submit"
+              style={{ ...buttonStyle, width: '100%' }}
+              disabled={saving}
+            >
+              {saving
+                ? 'Please wait...'
+                : authMode === 'signup'
+                  ? 'Create Account'
+                  : 'Login to Journal'}
             </button>
           </form>
 
-          {message && <p style={{ color: '#d4af37' }}>{message}</p>}
+          {message && (
+            <p style={{ color: '#d4af37' }}>{message}</p>
+          )}
+
           <p style={{ color: '#9ca3af', fontSize: 12, textAlign: 'center' }}>
             Your trading records are private to your account.
           </p>
@@ -271,19 +388,42 @@ export default function App() {
 
   return (
     <main style={pageStyle}>
-      <header style={{ ...panelStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+      <header
+        style={{
+          ...panelStyle,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap'
+        }}
+      >
         <div>
-          <h1 style={{ color: '#d4af37', marginBottom: 4 }}>OLA GOLDEN</h1>
+          <h1 style={{ color: '#d4af37', marginBottom: 4 }}>
+            OLA GOLDEN
+          </h1>
           <h3 style={{ margin: 0 }}>FOREX JOURNAL</h3>
           <small style={{ color: '#9ca3af' }}>{user.email}</small>
         </div>
-        <button style={{ ...buttonStyle, background: '#374151', color: '#fff' }} onClick={logout}>
+
+        <button
+          type="button"
+          style={{ ...buttonStyle, background: '#374151', color: '#fff' }}
+          onClick={logout}
+        >
           Logout
         </button>
       </header>
 
       {message && (
-        <p style={{ padding: 12, background: '#1f2937', borderRadius: 8 }}>
+        <p
+          style={{
+            padding: 12,
+            background: '#1f2937',
+            borderRadius: 8,
+            overflowWrap: 'anywhere',
+            color: message.startsWith('SAVE FAILED') ? '#fca5a5' : '#d4af37'
+          }}
+        >
           {message}
         </p>
       )}
@@ -299,7 +439,9 @@ export default function App() {
         ].map(([label, value, pnl]) => (
           <section style={statCard} key={label}>
             <small style={{ color: '#9ca3af' }}>{label}</small>
-            <h2 style={{ color: pnl < 0 ? '#ef4444' : '#d4af37' }}>{value}</h2>
+            <h2 style={{ color: pnl < 0 ? '#ef4444' : '#d4af37' }}>
+              {value}
+            </h2>
           </section>
         ))}
       </div>
@@ -309,7 +451,15 @@ export default function App() {
         <p>Total trades: {trades.length}</p>
         <p>Winning trades: {usd.wins + ngn.wins}</p>
         <p>Losing trades: {usd.losses + ngn.losses}</p>
-        <button style={buttonStyle} onClick={() => setShowForm(!showForm)}>
+
+        <button
+          type="button"
+          style={buttonStyle}
+          onClick={() => {
+            setShowForm(!showForm)
+            setMessage('')
+          }}
+        >
           {showForm ? 'Close Form' : '+ Add New Trade'}
         </button>
       </section>
@@ -317,6 +467,7 @@ export default function App() {
       {showForm && (
         <section style={panelStyle}>
           <h2 style={{ color: '#d4af37' }}>Record New Trade</h2>
+
           <form onSubmit={saveTrade}>
             {[
               ['Trade date', 'trade_date', 'date'],
@@ -330,13 +481,19 @@ export default function App() {
             ].map(([label, name, type]) => (
               <label key={name} style={{ display: 'block' }}>
                 {label}
+
                 <input
                   style={inputStyle}
                   type={type}
                   step={type === 'number' ? 'any' : undefined}
                   required={['trade_date', 'symbol', 'lot_size', 'pnl'].includes(name)}
                   value={trade[name]}
-                  onChange={e => setTrade({ ...trade, [name]: e.target.value })}
+                  onChange={e =>
+                    setTrade(previous => ({
+                      ...previous,
+                      [name]: e.target.value
+                    }))
+                  }
                 />
               </label>
             ))}
@@ -348,29 +505,53 @@ export default function App() {
             ].map(([label, name, options]) => (
               <label key={name} style={{ display: 'block' }}>
                 {label}
+
                 <select
                   style={inputStyle}
                   value={trade[name]}
-                  onChange={e => setTrade({ ...trade, [name]: e.target.value })}
+                  onChange={e =>
+                    setTrade(previous => ({
+                      ...previous,
+                      [name]: e.target.value
+                    }))
+                  }
                 >
-                  {options.map(option => <option key={option}>{option}</option>)}
+                  {options.map(option => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
                 </select>
               </label>
             ))}
 
             <label>
               Trade notes
+
               <textarea
                 style={inputStyle}
                 rows="4"
                 value={trade.notes}
-                onChange={e => setTrade({ ...trade, notes: e.target.value })}
+                onChange={e =>
+                  setTrade(previous => ({
+                    ...previous,
+                    notes: e.target.value
+                  }))
+                }
                 placeholder="Explain why you took this setup..."
               />
             </label>
 
-            <button style={buttonStyle} disabled={saving}>
-              {saving ? 'Saving...' : 'Save Trade to Cloud'}
+            <button
+              type="submit"
+              style={{
+                ...buttonStyle,
+                width: '100%',
+                opacity: saving ? 0.6 : 1
+              }}
+              disabled={saving}
+            >
+              {saving ? 'Saving...' : 'Save Trade'}
             </button>
           </form>
         </section>
@@ -378,28 +559,59 @@ export default function App() {
 
       <section style={panelStyle}>
         <h2 style={{ color: '#d4af37' }}>Trade History</h2>
+
         {trades.length === 0 ? (
           <p style={{ color: '#9ca3af' }}>No trades recorded yet.</p>
-        ) : trades.map(t => (
-          <article key={t.id} style={{ borderBottom: '1px solid #374151', padding: '14px 0' }}>
-            <strong>{t.symbol} · {t.side}</strong>
-            <p style={{ margin: '6px 0', color: '#9ca3af' }}>
-              {t.trade_date} · {t.account_currency} · {t.result}
-            </p>
-            <strong style={{ color: Number(t.pnl) >= 0 ? '#22c55e' : '#ef4444' }}>
-              {t.account_currency === 'USD' ? '$' : '₦'}{Number(t.pnl).toLocaleString()}
-            </strong>
-            <button
-              style={{ ...buttonStyle, background: '#7f1d1d', color: '#fff', marginLeft: 12, padding: 8 }}
-              onClick={() => deleteTrade(t.id)}
+        ) : (
+          trades.map(t => (
+            <article
+              key={t.id}
+              style={{
+                borderBottom: '1px solid #374151',
+                padding: '14px 0'
+              }}
             >
-              Delete
-            </button>
-          </article>
-        ))}
+              <strong>{t.symbol} · {t.side}</strong>
+
+              <p style={{ margin: '6px 0', color: '#9ca3af' }}>
+                {t.trade_date} · {t.account_currency} · {t.result}
+              </p>
+
+              <strong
+                style={{
+                  color: Number(t.pnl) >= 0 ? '#22c55e' : '#ef4444'
+                }}
+              >
+                {t.account_currency === 'USD' ? '$' : '₦'}
+                {Number(t.pnl).toLocaleString()}
+              </strong>
+
+              <button
+                type="button"
+                style={{
+                  ...buttonStyle,
+                  background: '#7f1d1d',
+                  color: '#fff',
+                  marginLeft: 12,
+                  padding: 8
+                }}
+                onClick={() => deleteTrade(t.id)}
+                disabled={saving}
+              >
+                Delete
+              </button>
+            </article>
+          ))
+        )}
       </section>
 
-      <footer style={{ textAlign: 'center', color: '#9ca3af', padding: 20 }}>
+      <footer
+        style={{
+          textAlign: 'center',
+          color: '#9ca3af',
+          padding: 20
+        }}
+      >
         OLA GOLDEN FOREX · Trade with discipline.
       </footer>
     </main>
