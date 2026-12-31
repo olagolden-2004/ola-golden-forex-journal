@@ -10,12 +10,20 @@ const emptyTrade = {
   side: 'BUY',
   entry_price: '',
   exit_price: '',
+  stop_loss: '',
+  take_profit: '',
   lot_size: '0.01',
   pnl: '',
   risk_percent: '1',
   strategy: 'SMC',
+  setup_type: 'BOS / CHOCH',
   result: 'WIN',
-  notes: ''
+  entry_reason: '',
+  mistakes: '',
+  emotions: '',
+  lessons_learned: '',
+  notes: '',
+  screenshot_paths: []
 }
 
 const inputStyle = {
@@ -40,6 +48,48 @@ const buttonStyle = {
   cursor: 'pointer'
 }
 
+const panelStyle = {
+  background: '#111827',
+  border: '1px solid #263244',
+  borderRadius: 14,
+  padding: 18,
+  marginBottom: 18
+}
+
+const pageStyle = {
+  minHeight: '100vh',
+  background: '#080e1b',
+  color: '#f9fafb',
+  padding: 16,
+  fontFamily: 'Arial, sans-serif',
+  boxSizing: 'border-box'
+}
+
+const statsGrid = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
+  gap: 12,
+  marginBottom: 18
+}
+
+const statCard = {
+  background: '#111827',
+  border: '1px solid #263244',
+  borderRadius: 12,
+  padding: 14
+}
+
+const goldButton = {
+  ...buttonStyle,
+  width: '100%'
+}
+
+const secondaryButton = {
+  ...buttonStyle,
+  background: '#374151',
+  color: '#fff'
+}
+
 export default function App() {
   const [user, setUser] = useState(null)
   const [authMode, setAuthMode] = useState('login')
@@ -51,10 +101,13 @@ export default function App() {
   const [trades, setTrades] = useState([])
   const [showForm, setShowForm] = useState(false)
   const [trade, setTrade] = useState({ ...emptyTrade })
+  const [editingId, setEditingId] = useState(null)
+  const [selectedFiles, setSelectedFiles] = useState([])
+  const [screenshotUrls, setScreenshotUrls] = useState({})
 
   useEffect(() => {
     if (!supabase) {
-      setMessage('Supabase is not configured. Check your Vercel environment variables.')
+      setMessage('Supabase is not configured. Check your environment variables.')
       setLoading(false)
       return
     }
@@ -65,13 +118,16 @@ export default function App() {
       if (!mounted) return
 
       if (error) setMessage(error.message)
+
       setUser(data.session?.user ?? null)
       setLoading(false)
     })
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
-        if (mounted) setUser(session?.user ?? null)
+        if (mounted) {
+          setUser(session?.user ?? null)
+        }
       }
     )
 
@@ -86,6 +142,7 @@ export default function App() {
       loadTrades()
     } else {
       setTrades([])
+      setScreenshotUrls({})
     }
   }, [user])
 
@@ -102,7 +159,25 @@ export default function App() {
       return
     }
 
-    setTrades(data || [])
+    const savedTrades = data || []
+    setTrades(savedTrades)
+
+    const urls = {}
+
+    for (const item of savedTrades) {
+      for (const path of item.screenshot_paths || []) {
+        const { data: signedData, error: signedError } =
+          await supabase.storage
+            .from('trade-screenshots')
+            .createSignedUrl(path, 3600)
+
+        if (!signedError && signedData?.signedUrl) {
+          urls[path] = signedData.signedUrl
+        }
+      }
+    }
+
+    setScreenshotUrls(urls)
   }
 
   async function handleAuth(event) {
@@ -127,7 +202,7 @@ export default function App() {
         if (data.session) {
           setMessage('Registration successful!')
         } else {
-          setMessage('Account created. Check your email to confirm your account before logging in.')
+          setMessage('Account created. Check your email to confirm your account.')
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -159,20 +234,113 @@ export default function App() {
     }
   }
 
+  function updateTrade(name, value) {
+    setTrade(previous => ({
+      ...previous,
+      [name]: value
+    }))
+  }
+
+  function openNewTrade() {
+    setTrade({ ...emptyTrade })
+    setEditingId(null)
+    setSelectedFiles([])
+    setShowForm(true)
+    setMessage('')
+  }
+
+  function openEditTrade(item) {
+    setTrade({
+      ...emptyTrade,
+      ...item,
+      entry_price: item.entry_price ?? '',
+      exit_price: item.exit_price ?? '',
+      stop_loss: item.stop_loss ?? '',
+      take_profit: item.take_profit ?? '',
+      lot_size: item.lot_size ?? '0.01',
+      pnl: item.pnl ?? '',
+      risk_percent: item.risk_percent ?? '1',
+      screenshot_paths: item.screenshot_paths || []
+    })
+
+    setEditingId(item.id)
+    setSelectedFiles([])
+    setShowForm(true)
+    setMessage('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function cancelForm() {
+    setShowForm(false)
+    setEditingId(null)
+    setTrade({ ...emptyTrade })
+    setSelectedFiles([])
+    setMessage('')
+  }
+
+  function chooseScreenshots(event) {
+    const files = Array.from(event.target.files || [])
+    const validFiles = files.filter(file => file.type.startsWith('image/'))
+
+    if (validFiles.length !== files.length) {
+      setMessage('Only image files can be uploaded.')
+    }
+
+    setSelectedFiles(previous => [...previous, ...validFiles])
+    event.target.value = ''
+  }
+
+  function removeSelectedFile(index) {
+    setSelectedFiles(previous =>
+      previous.filter((_, i) => i !== index)
+    )
+  }
+
+  function removeExistingScreenshot(path) {
+    updateTrade(
+      'screenshot_paths',
+      (trade.screenshot_paths || []).filter(item => item !== path)
+    )
+  }
+
+  async function uploadScreenshots(files) {
+    const uploadedPaths = []
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+
+      if (file.size > 8 * 1024 * 1024) {
+        throw new Error(file.name + ' is larger than 8 MB.')
+      }
+
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+      const uniqueName = Date.now() + '-' + i + '-' + safeName
+      const path = user.id + '/' + uniqueName
+
+      const { error } = await supabase.storage
+        .from('trade-screenshots')
+        .upload(path, file, {
+          cacheControl: '3600',
+          upsert: false
+        })
+
+      if (error) {
+        throw error
+      }
+
+      uploadedPaths.push(path)
+    }
+
+    return uploadedPaths
+  }
+
   async function saveTrade(event) {
     event.preventDefault()
 
     if (saving) return
 
-    setMessage('')
-
-    if (!supabase) {
-      setMessage('SAVE FAILED: Supabase is not configured.')
-      return
-    }
-
-    if (!user) {
-      setMessage('SAVE FAILED: Please log in again.')
+    if (!supabase || !user) {
+      setMessage('Please log in again before saving.')
       return
     }
 
@@ -182,109 +350,177 @@ export default function App() {
       trade.lot_size === '' ||
       trade.pnl === ''
     ) {
-      setMessage('SAVE FAILED: Complete the date, instrument, lot size and P/L fields.')
+      setMessage('Please complete the date, instrument, lot size and P/L fields.')
       return
     }
 
-    const lotSize = Number(trade.lot_size)
-    const pnl = Number(trade.pnl)
-    const risk = Number(trade.risk_percent)
+    const numericFields = [
+      ['Lot size', trade.lot_size],
+      ['Profit / Loss', trade.pnl],
+      ['Risk percentage', trade.risk_percent]
+    ]
 
-    if (
-      !Number.isFinite(lotSize) ||
-      lotSize <= 0 ||
-      !Number.isFinite(pnl) ||
-      !Number.isFinite(risk) ||
-      risk < 0
-    ) {
-      setMessage('SAVE FAILED: Check your lot size, P/L and risk values.')
+    for (const [label, value] of numericFields) {
+      if (value === '' || !Number.isFinite(Number(value))) {
+        setMessage('Please enter a valid number for ' + label + '.')
+        return
+      }
+    }
+
+    if (Number(trade.lot_size) <= 0 || Number(trade.risk_percent) < 0) {
+      setMessage('Lot size must be positive and risk cannot be negative.')
       return
     }
 
-    const entryPrice = trade.entry_price === ''
-      ? null
-      : Number(trade.entry_price)
+    const optionalNumbers = [
+      ['Entry price', trade.entry_price],
+      ['Exit price', trade.exit_price],
+      ['Stop Loss', trade.stop_loss],
+      ['Take Profit', trade.take_profit]
+    ]
 
-    const exitPrice = trade.exit_price === ''
-      ? null
-      : Number(trade.exit_price)
-
-    if (
-      (entryPrice !== null && !Number.isFinite(entryPrice)) ||
-      (exitPrice !== null && !Number.isFinite(exitPrice))
-    ) {
-      setMessage('SAVE FAILED: Entry and exit prices must be valid numbers.')
-      return
-    }
-
-    const record = {
-      trade_date: trade.trade_date,
-      account_currency: trade.account_currency,
-      symbol: trade.symbol.trim().toUpperCase(),
-      side: trade.side,
-      entry_price: entryPrice,
-      exit_price: exitPrice,
-      lot_size: lotSize,
-      pnl: pnl,
-      risk_percent: risk,
-      strategy: trade.strategy,
-      result: trade.result,
-      notes: trade.notes,
-      user_id: user.id
+    for (const [label, value] of optionalNumbers) {
+      if (value !== '' && !Number.isFinite(Number(value))) {
+        setMessage(label + ' must be a valid number.')
+        return
+      }
     }
 
     setSaving(true)
     setMessage('Saving your trade...')
 
+    let uploadedPaths = []
+
     try {
-      const { data, error } = await supabase
-        .from('trades')
-        .insert([record])
-        .select()
+      uploadedPaths = await uploadScreenshots(selectedFiles)
+
+      const record = {
+        trade_date: trade.trade_date,
+        account_currency: trade.account_currency,
+        symbol: trade.symbol.trim().toUpperCase(),
+        side: trade.side,
+        entry_price: trade.entry_price === '' ? null : Number(trade.entry_price),
+        exit_price: trade.exit_price === '' ? null : Number(trade.exit_price),
+        stop_loss: trade.stop_loss === '' ? null : Number(trade.stop_loss),
+        take_profit: trade.take_profit === '' ? null : Number(trade.take_profit),
+        lot_size: Number(trade.lot_size),
+        pnl: Number(trade.pnl),
+        risk_percent: Number(trade.risk_percent),
+        strategy: trade.strategy,
+        setup_type: trade.setup_type,
+        result: trade.result,
+        entry_reason: trade.entry_reason,
+        mistakes: trade.mistakes,
+        emotions: trade.emotions,
+        lessons_learned: trade.lessons_learned,
+        notes: trade.notes,
+        screenshot_paths: [
+          ...(trade.screenshot_paths || []),
+          ...uploadedPaths
+        ],
+        user_id: user.id
+      }
+
+      let error
+      let oldPaths = []
+
+      if (editingId) {
+        const oldTrade = trades.find(item => item.id === editingId)
+        oldPaths = oldTrade?.screenshot_paths || []
+
+        const result = await supabase
+          .from('trades')
+          .update(record)
+          .eq('id', editingId)
+          .eq('user_id', user.id)
+          .select()
+
+        error = result.error
+
+        if (!error && (!result.data || result.data.length === 0)) {
+          error = new Error('The database did not confirm the update.')
+        }
+      } else {
+        const result = await supabase
+          .from('trades')
+          .insert([record])
+          .select()
+
+        error = result.error
+
+        if (!error && (!result.data || result.data.length === 0)) {
+          error = new Error('The database did not confirm the saved trade.')
+        }
+      }
 
       if (error) throw error
 
-      if (!data || data.length === 0) {
-        throw new Error('The database did not confirm the saved trade.')
+      const removedPaths = oldPaths.filter(
+        path => !(record.screenshot_paths || []).includes(path)
+      )
+
+      if (removedPaths.length > 0) {
+        await supabase.storage
+          .from('trade-screenshots')
+          .remove(removedPaths)
       }
 
       setTrade({ ...emptyTrade })
+      setSelectedFiles([])
+      setEditingId(null)
       setShowForm(false)
-      setMessage('Trade saved successfully to your cloud journal.')
+
+      setMessage(
+        editingId
+          ? 'Trade updated successfully.'
+          : 'Trade saved successfully to your cloud journal.'
+      )
 
       await loadTrades()
     } catch (error) {
+      if (uploadedPaths.length > 0) {
+        await supabase.storage
+          .from('trade-screenshots')
+          .remove(uploadedPaths)
+      }
+
       setMessage('SAVE FAILED: ' + (error.message || 'Unknown error'))
     } finally {
       setSaving(false)
     }
   }
 
-  async function deleteTrade(id) {
-    if (!supabase) return
+  async function deleteTrade(item) {
     if (!window.confirm('Delete this trade permanently?')) return
 
     setSaving(true)
+    setMessage('Deleting trade...')
 
     try {
       const { error } = await supabase
         .from('trades')
         .delete()
-        .eq('id', id)
+        .eq('id', item.id)
         .eq('user_id', user.id)
 
       if (error) throw error
 
-      setMessage('Trade deleted.')
+      if (item.screenshot_paths?.length) {
+        await supabase.storage
+          .from('trade-screenshots')
+          .remove(item.screenshot_paths)
+      }
+
+      setMessage('Trade deleted successfully.')
       await loadTrades()
     } catch (error) {
-      setMessage('Delete failed: ' + error.message)
+      setMessage('DELETE FAILED: ' + error.message)
     } finally {
       setSaving(false)
     }
   }
 
-  const currencyStats = (currency) => {
+  const currencyStats = currency => {
     const list = trades.filter(t => t.account_currency === currency)
     const wins = list.filter(t => t.result === 'WIN').length
     const losses = list.filter(t => t.result === 'LOSS').length
@@ -295,13 +531,17 @@ export default function App() {
   }
 
   if (loading) {
-    return <main style={pageStyle}>Loading OLA GOLDEN FOREX JOURNAL...</main>
+    return (
+      <main style={pageStyle}>
+        Loading OLA GOLDEN FOREX JOURNAL...
+      </main>
+    )
   }
 
   if (!user) {
     return (
       <main style={pageStyle}>
-        <section style={panelStyle}>
+        <section style={{ ...panelStyle, maxWidth: 480, margin: '50px auto' }}>
           <h1 style={{ color: '#d4af37', textAlign: 'center' }}>
             OLA GOLDEN
           </h1>
@@ -326,7 +566,7 @@ export default function App() {
 
             <button
               type="button"
-              style={{ ...buttonStyle, background: '#374151', color: '#fff' }}
+              style={secondaryButton}
               onClick={() => {
                 setAuthMode('signup')
                 setMessage('')
@@ -347,7 +587,7 @@ export default function App() {
               placeholder="you@example.com"
             />
 
-            <label>Password (minimum 6 characters)</label>
+            <label>Password</label>
             <input
               style={inputStyle}
               type="password"
@@ -360,7 +600,7 @@ export default function App() {
 
             <button
               type="submit"
-              style={{ ...buttonStyle, width: '100%' }}
+              style={goldButton}
               disabled={saving}
             >
               {saving
@@ -394,7 +634,8 @@ export default function App() {
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          flexWrap: 'wrap'
+          flexWrap: 'wrap',
+          gap: 12
         }}
       >
         <div>
@@ -407,7 +648,7 @@ export default function App() {
 
         <button
           type="button"
-          style={{ ...buttonStyle, background: '#374151', color: '#fff' }}
+          style={secondaryButton}
           onClick={logout}
         >
           Logout
@@ -421,7 +662,7 @@ export default function App() {
             background: '#1f2937',
             borderRadius: 8,
             overflowWrap: 'anywhere',
-            color: message.startsWith('SAVE FAILED') ? '#fca5a5' : '#d4af37'
+            color: message.includes('FAILED') ? '#fca5a5' : '#d4af37'
           }}
         >
           {message}
@@ -455,45 +696,56 @@ export default function App() {
         <button
           type="button"
           style={buttonStyle}
-          onClick={() => {
-            setShowForm(!showForm)
-            setMessage('')
-          }}
+          onClick={openNewTrade}
         >
-          {showForm ? 'Close Form' : '+ Add New Trade'}
+          + Add New Trade
         </button>
       </section>
 
       {showForm && (
         <section style={panelStyle}>
-          <h2 style={{ color: '#d4af37' }}>Record New Trade</h2>
+          <h2 style={{ color: '#d4af37' }}>
+            {editingId ? 'Edit Trade' : 'Record New Trade'}
+          </h2>
 
           <form onSubmit={saveTrade}>
+            <label>Trade date</label>
+            <input
+              style={inputStyle}
+              type="date"
+              required
+              value={trade.trade_date}
+              onChange={e => updateTrade('trade_date', e.target.value)}
+            />
+
+            <label>Instrument</label>
+            <input
+              style={inputStyle}
+              type="text"
+              required
+              value={trade.symbol}
+              onChange={e => updateTrade('symbol', e.target.value)}
+              placeholder="GBPUSD"
+            />
+
             {[
-              ['Trade date', 'trade_date', 'date'],
-              ['Instrument', 'symbol', 'text'],
-              ['Entry price', 'entry_price', 'number'],
-              ['Exit price', 'exit_price', 'number'],
-              ['Lot size', 'lot_size', 'number'],
-              ['Profit / Loss', 'pnl', 'number'],
-              ['Risk percentage', 'risk_percent', 'number'],
-              ['Strategy', 'strategy', 'text']
-            ].map(([label, name, type]) => (
+              ['Entry price', 'entry_price'],
+              ['Exit price', 'exit_price'],
+              ['Stop Loss', 'stop_loss'],
+              ['Take Profit', 'take_profit'],
+              ['Lot size', 'lot_size'],
+              ['Profit / Loss', 'pnl'],
+              ['Risk percentage', 'risk_percent']
+            ].map(([label, name]) => (
               <label key={name} style={{ display: 'block' }}>
                 {label}
-
                 <input
                   style={inputStyle}
-                  type={type}
-                  step={type === 'number' ? 'any' : undefined}
-                  required={['trade_date', 'symbol', 'lot_size', 'pnl'].includes(name)}
+                  type="number"
+                  step="any"
+                  required={['lot_size', 'pnl'].includes(name)}
                   value={trade[name]}
-                  onChange={e =>
-                    setTrade(previous => ({
-                      ...previous,
-                      [name]: e.target.value
-                    }))
-                  }
+                  onChange={e => updateTrade(name, e.target.value)}
                 />
               </label>
             ))}
@@ -505,53 +757,181 @@ export default function App() {
             ].map(([label, name, options]) => (
               <label key={name} style={{ display: 'block' }}>
                 {label}
-
                 <select
                   style={inputStyle}
                   value={trade[name]}
-                  onChange={e =>
-                    setTrade(previous => ({
-                      ...previous,
-                      [name]: e.target.value
-                    }))
-                  }
+                  onChange={e => updateTrade(name, e.target.value)}
                 >
                   {options.map(option => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
+                    <option key={option} value={option}>{option}</option>
                   ))}
                 </select>
               </label>
             ))}
 
-            <label>
-              Trade notes
+            <label>Trading strategy</label>
+            <input
+              style={inputStyle}
+              value={trade.strategy}
+              onChange={e => updateTrade('strategy', e.target.value)}
+              placeholder="SMC, ICT, Price Action..."
+            />
 
-              <textarea
-                style={inputStyle}
-                rows="4"
-                value={trade.notes}
-                onChange={e =>
-                  setTrade(previous => ({
-                    ...previous,
-                    notes: e.target.value
-                  }))
-                }
-                placeholder="Explain why you took this setup..."
-              />
-            </label>
+            <label>Setup type</label>
+            <input
+              style={inputStyle}
+              value={trade.setup_type}
+              onChange={e => updateTrade('setup_type', e.target.value)}
+              placeholder="BOS, CHOCH, OB, FVG, Liquidity Sweep..."
+            />
+
+            <label>Why did you enter this trade?</label>
+            <textarea
+              style={inputStyle}
+              rows="3"
+              value={trade.entry_reason}
+              onChange={e => updateTrade('entry_reason', e.target.value)}
+              placeholder="Explain your entry confirmation..."
+            />
+
+            <label>Mistakes made</label>
+            <textarea
+              style={inputStyle}
+              rows="3"
+              value={trade.mistakes}
+              onChange={e => updateTrade('mistakes', e.target.value)}
+              placeholder="What mistakes did you make?"
+            />
+
+            <label>Trading emotions</label>
+            <textarea
+              style={inputStyle}
+              rows="3"
+              value={trade.emotions}
+              onChange={e => updateTrade('emotions', e.target.value)}
+              placeholder="Were you patient, fearful, greedy, confident?"
+            />
+
+            <label>Lessons learned</label>
+            <textarea
+              style={inputStyle}
+              rows="3"
+              value={trade.lessons_learned}
+              onChange={e => updateTrade('lessons_learned', e.target.value)}
+              placeholder="What will you improve next time?"
+            />
+
+            <label>Additional trade notes</label>
+            <textarea
+              style={inputStyle}
+              rows="3"
+              value={trade.notes}
+              onChange={e => updateTrade('notes', e.target.value)}
+              placeholder="Other important details..."
+            />
+
+            <label>Trade screenshots</label>
+            <input
+              style={inputStyle}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={chooseScreenshots}
+            />
+
+            <p style={{ color: '#9ca3af', fontSize: 12 }}>
+              Maximum 8 MB per image. Screenshots are private to your account.
+            </p>
+
+            {(trade.screenshot_paths || []).map(path => (
+              <div
+                key={path}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  marginBottom: 10
+                }}
+              >
+                {screenshotUrls[path] && (
+                  <img
+                    src={screenshotUrls[path]}
+                    alt="Existing trade screenshot"
+                    style={{
+                      width: 85,
+                      height: 75,
+                      objectFit: 'cover',
+                      borderRadius: 8
+                    }}
+                  />
+                )}
+
+                <button
+                  type="button"
+                  style={{
+                    ...secondaryButton,
+                    background: '#7f1d1d',
+                    padding: 8
+                  }}
+                  onClick={() => removeExistingScreenshot(path)}
+                >
+                  Remove screenshot
+                </button>
+              </div>
+            ))}
+
+            {selectedFiles.map((file, index) => (
+              <div
+                key={index}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                  marginBottom: 8
+                }}
+              >
+                <small>{file.name}</small>
+                <button
+                  type="button"
+                  style={{
+                    ...secondaryButton,
+                    background: '#7f1d1d',
+                    padding: 8
+                  }}
+                  onClick={() => removeSelectedFile(index)}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
 
             <button
               type="submit"
               style={{
-                ...buttonStyle,
-                width: '100%',
+                ...goldButton,
                 opacity: saving ? 0.6 : 1
               }}
               disabled={saving}
             >
-              {saving ? 'Saving...' : 'Save Trade'}
+              {saving
+                ? 'Saving...'
+                : editingId
+                  ? 'Update Trade'
+                  : 'Save Trade'}
+            </button>
+
+            <button
+              type="button"
+              style={{
+                ...secondaryButton,
+                width: '100%',
+                marginTop: 10
+              }}
+              onClick={cancelForm}
+              disabled={saving}
+            >
+              Cancel
             </button>
           </form>
         </section>
@@ -563,43 +943,127 @@ export default function App() {
         {trades.length === 0 ? (
           <p style={{ color: '#9ca3af' }}>No trades recorded yet.</p>
         ) : (
-          trades.map(t => (
+          trades.map(item => (
             <article
-              key={t.id}
+              key={item.id}
               style={{
                 borderBottom: '1px solid #374151',
-                padding: '14px 0'
+                padding: '16px 0'
               }}
             >
-              <strong>{t.symbol} · {t.side}</strong>
+              <strong style={{ fontSize: 17 }}>
+                {item.symbol} · {item.side}
+              </strong>
 
               <p style={{ margin: '6px 0', color: '#9ca3af' }}>
-                {t.trade_date} · {t.account_currency} · {t.result}
+                {item.trade_date} · {item.account_currency} · {item.result}
               </p>
 
               <strong
                 style={{
-                  color: Number(t.pnl) >= 0 ? '#22c55e' : '#ef4444'
+                  color: Number(item.pnl) >= 0 ? '#22c55e' : '#ef4444',
+                  fontSize: 18
                 }}
               >
-                {t.account_currency === 'USD' ? '$' : '₦'}
-                {Number(t.pnl).toLocaleString()}
+                {item.account_currency === 'USD' ? '$' : '₦'}
+                {Number(item.pnl).toLocaleString()}
               </strong>
 
-              <button
-                type="button"
-                style={{
-                  ...buttonStyle,
-                  background: '#7f1d1d',
-                  color: '#fff',
-                  marginLeft: 12,
-                  padding: 8
-                }}
-                onClick={() => deleteTrade(t.id)}
-                disabled={saving}
-              >
-                Delete
-              </button>
+              <p style={{ color: '#9ca3af', fontSize: 13 }}>
+                Strategy: {item.strategy || 'Not specified'}
+              </p>
+
+              {item.setup_type && (
+                <p style={{ color: '#9ca3af', fontSize: 13 }}>
+                  Setup: {item.setup_type}
+                </p>
+              )}
+
+              {item.stop_loss !== null && (
+                <p style={{ fontSize: 13 }}>
+                  Stop Loss: {item.stop_loss}
+                </p>
+              )}
+
+              {item.take_profit !== null && (
+                <p style={{ fontSize: 13 }}>
+                  Take Profit: {item.take_profit}
+                </p>
+              )}
+
+              {item.entry_reason && (
+                <p>
+                  <strong>Entry reason:</strong> {item.entry_reason}
+                </p>
+              )}
+
+              {item.mistakes && (
+                <p>
+                  <strong>Mistakes:</strong> {item.mistakes}
+                </p>
+              )}
+
+              {item.emotions && (
+                <p>
+                  <strong>Emotions:</strong> {item.emotions}
+                </p>
+              )}
+
+              {item.lessons_learned && (
+                <p>
+                  <strong>Lessons:</strong> {item.lessons_learned}
+                </p>
+              )}
+
+              {item.notes && (
+                <p>
+                  <strong>Notes:</strong> {item.notes}
+                </p>
+              )}
+
+              {(item.screenshot_paths || []).map(path => (
+                screenshotUrls[path] ? (
+                  <img
+                    key={path}
+                    src={screenshotUrls[path]}
+                    alt="Trade chart screenshot"
+                    style={{
+                      width: '100%',
+                      maxWidth: 320,
+                      maxHeight: 240,
+                      objectFit: 'contain',
+                      display: 'block',
+                      marginTop: 10,
+                      borderRadius: 8,
+                      background: '#080e1b'
+                    }}
+                  />
+                ) : null
+              ))}
+
+              <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+                <button
+                  type="button"
+                  style={buttonStyle}
+                  onClick={() => openEditTrade(item)}
+                  disabled={saving}
+                >
+                  Edit
+                </button>
+
+                <button
+                  type="button"
+                  style={{
+                    ...buttonStyle,
+                    background: '#7f1d1d',
+                    color: '#fff'
+                  }}
+                  onClick={() => deleteTrade(item)}
+                  disabled={saving}
+                >
+                  Delete
+                </button>
+              </div>
             </article>
           ))
         )}
@@ -616,35 +1080,4 @@ export default function App() {
       </footer>
     </main>
   )
-}
-
-const pageStyle = {
-  minHeight: '100vh',
-  background: '#080e1b',
-  color: '#f9fafb',
-  padding: 16,
-  fontFamily: 'Arial, sans-serif',
-  boxSizing: 'border-box'
-}
-
-const panelStyle = {
-  background: '#111827',
-  border: '1px solid #263244',
-  borderRadius: 14,
-  padding: 18,
-  marginBottom: 18
-}
-
-const statsGrid = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
-  gap: 12,
-  marginBottom: 18
-}
-
-const statCard = {
-  background: '#111827',
-  border: '1px solid #263244',
-  borderRadius: 12,
-  padding: 14
 }
