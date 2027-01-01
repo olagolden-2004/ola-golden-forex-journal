@@ -824,6 +824,12 @@ export default function App() {
           Analytics
         </button>
 
+        <button type="button"
+          style={activePage === 'guide' ? gold : secondary}
+          onClick={() => { setActivePage('guide'); setShowForm(false); setMessage('') }}>
+          Help &amp; Guide
+        </button>
+
         {isAdmin && (
           <button type="button"
             style={activePage === 'admin' ? gold : secondary}
@@ -1030,6 +1036,155 @@ export default function App() {
             <p style={{ color: muted, fontSize: 12 }}>
               Calculated from cumulative recorded trade P/L, starting at zero.
               This is not your broker's official account drawdown.
+            </p>
+          </section>
+        </>
+      )}
+
+      {activePage === 'guide' && (
+        <>
+          <h2 style={{ color: '#d4af37' }}>Help &amp; User Guide</h2>
+          <p style={{ color: muted }}>
+            Welcome to OLA GOLDEN FOREX JOURNAL. This guide explains how to
+            record trades, understand your dashboard and use the tools correctly.
+          </p>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>1. What this journal is for</h3>
+            <p>
+              Use this website to keep a clear record of your forex trades,
+              review your decisions, monitor your recorded results and learn
+              from your trading history. It is a record-keeping and analysis
+              tool. It does not place trades or connect to your broker.
+            </p>
+          </section>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>2. How to record a new trade</h3>
+            <ol style={{ paddingLeft: 22, lineHeight: 1.7 }}>
+              <li>Open <strong>Dashboard</strong>.</li>
+              <li>Tap <strong>+ Add New Trade</strong>.</li>
+              <li>Enter the trade date, instrument and BUY or SELL direction.</li>
+              <li>Select the account currency: USD or NGN.</li>
+              <li>Enter the entry price, exit price, stop loss and take profit when available.</li>
+              <li>Enter your lot size, risk percentage and the actual profit or loss amount.</li>
+              <li>Select the correct result: WIN, LOSS or BREAKEVEN.</li>
+              <li>Add your setup, entry reason, emotions, mistakes and lessons learned.</li>
+              <li>Optionally attach chart screenshots, then tap <strong>Save Trade</strong>.</li>
+            </ol>
+            <p style={{ color: muted, fontSize: 13 }}>
+              Required fields include trade date, instrument, lot size and P/L.
+              Complete the other fields where the information is available.
+            </p>
+          </section>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>3. Important P/L and result rules</h3>
+            <p>The result and P/L amount must agree. Enter the actual amount with the correct sign:</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
+              <div style={{ background: '#123522', padding: 12, borderRadius: 9 }}>
+                <strong style={{ color: green }}>WIN</strong>
+                <p>Enter a positive amount, for example <strong>52.14</strong>.</p>
+              </div>
+              <div style={{ background: '#451d25', padding: 12, borderRadius: 9 }}>
+                <strong style={{ color: red }}>LOSS</strong>
+                <p>Enter a negative amount, for example <strong>-52.14</strong>.</p>
+              </div>
+              <div style={{ background: '#263244', padding: 12, borderRadius: 9 }}>
+                <strong>BREAKEVEN</strong>
+                <p>Enter exactly <strong>0</strong>.</p>
+              </div>
+            </div>
+            <p>
+              If the result and amount do not match, the journal will show a
+              message explaining what to correct. Read the message, correct the
+              field and save again. The journal will not silently change your amount.
+            </p>
+          </section>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>4. Understanding the trade form</h3>
+            <ul style={{ paddingLeft: 22, lineHeight: 1.7 }}>
+              <li><strong>Instrument:</strong> the market or pair traded, such as GBPUSD.</li>
+              <li><strong>Side:</strong> BUY or SELL.</li>
+              <li><strong>Entry / Exit:</strong> the prices where the trade was opened and closed.</li>
+              <li><strong>Stop Loss / Take Profit:</strong> the planned exit levels.</li>
+              <li><strong>Lot size:</strong> the position size used for the trade.</li>
+              <li><strong>Risk percentage:</strong> the percentage of account balance you planned to risk.</li>
+              <li><strong>Strategy / Setup type:</strong> the method and pattern behind the entry.</li>
+              <li><strong>Entry reason:</strong> why you decided to take the trade.</li>
+              <li><strong>Mistakes:</strong> anything you did incorrectly or failed to follow.</li>
+              <li><strong>Emotions:</strong> how you felt while managing the trade.</li>
+              <li><strong>Lessons learned:</strong> what you want to improve next time.</li>
+              <li><strong>Notes:</strong> any extra information you want to keep.</li>
+              <li><strong>Screenshots:</strong> chart images that help you review the setup.</li>
+            </ul>
+          </section>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>5. Dashboard and trade history</h3>
+            <p>
+              The Dashboard shows separate USD and NGN net P/L and win rates,
+              together with your total, winning, losing and breakeven trades.
+              Scroll down to Trade History to review individual records.
+            </p>
+            <p>
+              Use <strong>Edit</strong> to correct or update a saved trade. Use
+              <strong> Delete</strong> only when you want to permanently remove
+              a trade. Check the details carefully before deleting.
+            </p>
+          </section>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>6. Understanding Analytics</h3>
+            <ul style={{ paddingLeft: 22, lineHeight: 1.7 }}>
+              <li><strong>Currency filter:</strong> switch between USD and NGN records.</li>
+              <li><strong>Net P/L:</strong> the total of the recorded profit and loss amounts.</li>
+              <li><strong>Win rate:</strong> winning trades as a percentage of all recorded trades in that currency, including losses and breakeven trades in the total.</li>
+              <li><strong>Profit factor:</strong> gross recorded winning P/L divided by gross recorded losing P/L.</li>
+              <li><strong>Average planned R:R:</strong> average planned reward-to-risk ratio for trades with entry, stop loss and take profit entered.</li>
+              <li><strong>P/L curve:</strong> cumulative recorded P/L, not your broker balance or live equity.</li>
+              <li><strong>Monthly, pair and strategy performance:</strong> grouped totals based on the records you entered.</li>
+              <li><strong>Trading calendar:</strong> green indicates a positive day, red a negative day, grey a zero-P/L day, and dark grey means no trade was recorded.</li>
+              <li><strong>Maximum recorded drawdown:</strong> peak-to-trough decline calculated from recorded cumulative P/L starting at zero. It is not your broker's official drawdown.</li>
+            </ul>
+          </section>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>7. Your account and privacy</h3>
+            <p>
+              Sign in with your own registered email and password. Your journal
+              records are stored under your account. Do not share your password
+              with anyone, and always log out when using a device that other
+              people can access.
+            </p>
+            <p>
+              The Admin page is for authorised administrators only. Ordinary
+              users do not need Admin access to record trades or view their own
+              dashboard and analytics.
+            </p>
+          </section>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>8. Good journaling habits</h3>
+            <ul style={{ paddingLeft: 22, lineHeight: 1.7 }}>
+              <li>Record each trade as soon as practical after closing it.</li>
+              <li>Enter the actual P/L, including the minus sign for a loss.</li>
+              <li>Keep your currency selection consistent with the account used.</li>
+              <li>Save screenshots and explain why you entered the trade.</li>
+              <li>Be honest about mistakes and emotions; the journal is for learning.</li>
+              <li>Review your analytics regularly and avoid changing old records just to make results look better.</li>
+            </ul>
+          </section>
+
+          <section style={panel}>
+            <h3 style={{ color: '#d4af37' }}>9. Need help?</h3>
+            <p>
+              If a button does not work or an error appears, read the message
+              displayed on the page first. Check that required fields are
+              completed and that your internet connection is active. If the
+              issue continues, contact the website administrator and include
+              the exact error message. Never send your password.
             </p>
           </section>
         </>
