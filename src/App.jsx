@@ -485,6 +485,23 @@ export default function App() {
       }
     }
 
+    const recordedPnl = Number(trade.pnl)
+
+    if (trade.result === 'WIN' && recordedPnl <= 0) {
+      setMessage('A WIN trade must have a positive P/L amount. Enter an amount greater than 0.')
+      return
+    }
+
+    if (trade.result === 'LOSS' && recordedPnl >= 0) {
+      setMessage('A LOSS trade must have a negative P/L amount. Enter the loss with a minus sign, for example -52.14.')
+      return
+    }
+
+    if (trade.result === 'BREAKEVEN' && recordedPnl !== 0) {
+      setMessage('A BREAKEVEN trade must have a P/L amount of exactly 0.')
+      return
+    }
+
     if (Number(trade.lot_size) <= 0 || Number(trade.risk_percent) < 0) {
       setMessage('Lot size must be positive and risk cannot be negative.')
       return
